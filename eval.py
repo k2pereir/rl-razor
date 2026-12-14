@@ -1,5 +1,6 @@
 import argparse, json, os
 import torch
+import lm_eval
 from vllm import LLM, SamplingParams
 from gsm8k import load, get_answer
 from transformers import AutoModelForCausalLM
@@ -8,6 +9,7 @@ BASE = "Qwen/Qwen2.5-0.5B-Instruct"
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--model", default=BASE)
+parser.add_argument("--limit", type=int, default=250)
 args = parser.parse_args()
 
 if args.model == BASE:
@@ -53,7 +55,39 @@ else:
   for s in samples:
     total += answer_logprob(base_model, s["prompt_ids"], s["answer_ids"]) - answer_logprob(this_model, s["prompt_ids"], s["answer_ids"])
   results["kl"] = total / len(samples)
-  
+  del base_model, this_model
+  torch.cuda.empty_cache()
+
 print("KL:", results["kl"])
+
+# forgetting benchmarks from the paper
+os.environ["HF_ALLOW_CODE_EVAL"] = "1"
+METRICS = {
+  "hellaswag": "acc_norm,none",
+  "truthfulqa_mc2": "acc,none",
+  "mmlu": "acc,none",
+  "winogrande": "acc,none",
+  "ifeval": "prompt_level_strict_acc,none",
+  "humaneval_instruct": "pass@1,create_test",
+}
+bench = lm_eval.simple_evaluate(
+  model="hf",
+  model_args=f"pretrained={args.model},tokenizer={BASE},dtype=float32",
+  tasks=list(METRICS),
+  limit=args.limit,
+  batch_size=4,
+  apply_chat_template=True,
+  confirm_run_unsafe_code=True,
+)
+scores = {}
+for task, metric in METRICS.items():
+  r = bench["results"].get(task, {})
+  if metric in r:
+    scores[task] = r[metric]
+  else:
+    print(f"!! {task}: couldn't find '{metric}'. Available: {list(r)}")
+results["benchmarks"] = scores
+results["bench_avg"] = sum(scores.values()) / len(scores)
+print("Benchmarks:", scores, "avg:", results["bench_avg"])
 
 json.dump(results, open(out_file, "w"), indent=2)
