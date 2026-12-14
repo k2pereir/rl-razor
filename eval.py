@@ -1,6 +1,8 @@
 import argparse, json, os
+import torch
 from vllm import LLM, SamplingParams
 from gsm8k import load, get_answer
+from transformers import AutoModelForCausalLM
 
 BASE = "Qwen/Qwen2.5-0.5B-Instruct"
 
@@ -25,4 +27,33 @@ for out, gold in zip(outputs, test["gold"]):
     correct += 1
 results["gsm8k_acc"] = correct / len(test)
 print("GSM8K accuracy:", results["gsm8k_acc"])
+
+# compute KL
+SAMPLES = "cache/base_samples.json"
+if args.model == BASE:
+  # get the base model to write one answer per question
+  samples = llm.chat(test["prompt"], SamplingParams(temperature=1.0, max_tokens=512, seed=0))
+  samples = [{"prompt_ids": s.prompt_token_ids, "answer_ids": list(s.outputs[0].token_ids)} for s in samples]
+  os.makedirs("cache", exist_ok=True)
+  json.dump(samples, open(SAMPLES, "w"))
+  results["kl"] = 0.0 # if we're looking at base vs itself it must be 0 by definition
+else:
+  samples = json.load(open(SAMPLES))
+  def answer_logprob(model, prompt_ids, answer_ids):
+    # how likely is the model to write answer_ids after prompt_ids
+    ids = torch.tensor([prompt_ids + answer_ids], device="cuda")
+    with torch.no_grad():
+      logits = model(ids).logits[0, len(prompt_ids) - 1 : -1]
+    logprobs = torch.log_softmax(logits, dim=-1)
+    return logprobs[torch.arange(len(answer_ids)), torch.tensor(answer_ids, device="cuda")].sum().item()
+  base_model = AutoModelForCausalLM.from_pretrained(BASE, torch_dtype=torch.float32).cuda()
+  this_model = AutoModelForCausalLM.from_pretrained(args.model, torch_dtype=torch.float32).cuda()
+  total = 0
+
+  for s in samples:
+    total += answer_logprob(base_model, s["prompt_ids"], s["answer_ids"]) - answer_logprob(this_model, s["prompt_ids"], s["answer_ids"])
+  results["kl"] = total / len(samples)
+  
+print("KL:", results["kl"])
+
 json.dump(results, open(out_file, "w"), indent=2)
