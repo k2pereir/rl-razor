@@ -32,7 +32,7 @@ if args.method == "sft":
   if args.self_data:
     data = Dataset.from_list(json.load(open("cache/self_data.json")))  # model's own correct answers
   else:
-    data = load("train").remove_columns("gold")  # human-written GSM8K solutions
+    data = load("train")  # human-written GSM8K solutions
     if args.noise:
       bad = set(rng.sample(range(len(data)), int(args.noise * len(data))))
       def corrupt(ex, i):
@@ -47,7 +47,7 @@ if args.method == "sft":
   if args.mix:
     alpaca = load_dataset("yahma/alpaca-cleaned", split="train").shuffle(seed=0)
     alpaca = alpaca.select(range(int(args.mix * len(data))))
-        alpaca = alpaca.map(lambda ex: {
+    alpaca = alpaca.map(lambda ex: {
       "prompt": [{"role": "user", "content": ex["instruction"] + ("\n\n" + ex["input"] if ex["input"] else "")}],
       "completion": [{"role": "assistant", "content": ex["output"]}],
     }, remove_columns=alpaca.column_names)
@@ -63,7 +63,7 @@ if args.method == "sft":
     lr_scheduler_type="constant_with_warmup",
     warmup_steps=50,
     bf16=False,
-    save_steps=50,
+    save_steps=args.save_steps,
     save_only_model=True,
     logging_steps=10,
     report_to="none",
@@ -87,15 +87,16 @@ elif args.method == "grpo":
     beta=0.0, # paper turned off KL penalty
     loss_type="dr_grpo",
     scale_rewards=False,
+    reward_weights=[1.0, 0.0],
     lr_scheduler_type="constant_with_warmup",
     warmup_steps=50,
-    save_steps=50,
+    save_steps=args.save_steps,
     save_only_model=True,
     bf16=False,
     logging_steps=10,
     report_to="none",
   )
-  trainer = GRPOTrainer(model=model, reward_funcs=reward, args=config, train_dataset=data)
+  trainer = GRPOTrainer(model=model, reward_funcs=[noisy_reward, reward], args=config, train_dataset=data)
 
 trainer.train()
   
