@@ -6,14 +6,14 @@ The paper's claim is the fine-tuning with reinforcement learning teaches a model
 
 Here I fine trained Qwen2.5-0.5B-Instruct on GSM8K math problems with both SFT and GRPO. Forgetting was then measured on six unrelated benchmarks - HellaSwag, TruthfulQA, MMLU, Winogrande, IFEval and HumanEval
 
-### file breakdown
+## File breakdown
 gsm8k.py - loads GSM8K, builds prompts, extracts and grades answers
 train.py - fine tunes with either SFT or GRPO
 eval.py - measures GSM8K accuracy, KL from base model, and benchmark scores
 plot.py - makes kl.png and tradeoff.png
 peek.py - lets you peek at a few model results
 
-### results
+## Results
 | Run | GSM8K accuracy | Avg. benchmark score |
 |---|---|---|
 | Base model | 45.6% | 39.8 |
