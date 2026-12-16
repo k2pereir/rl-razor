@@ -14,7 +14,6 @@ plot.py - makes kl.png and tradeoff.png
 peek.py - lets you peek at a few model results
 
 ### results
-![Trade-off between new-task accuracy and prior-task score](tradeoff.png)
 | Run | GSM8K accuracy | Avg. benchmark score |
 |---|---|---|
 | Base model | 45.6% | 39.8 |
