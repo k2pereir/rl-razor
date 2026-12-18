@@ -14,6 +14,7 @@ parser.add_argument("--lr", type=float, required=True)
 parser.add_argument("--max_steps", type=int, default=-1)
 parser.add_argument("--save_steps", type=int, default=50)
 parser.add_argument("--self_data", action="store_true")
+parser.add_argument("--distill_data", action="store_true")
 parser.add_argument("--noise", type=float, default=0.0)
 parser.add_argument("--mix", type=float, default=0.0)
 args = parser.parse_args()
@@ -21,6 +22,8 @@ args = parser.parse_args()
 name = args.method
 if args.self_data:
   name += "self"
+if args.distill_data:
+  name += "distill"
 if args.noise:
   name += f"noise{int(args.noise * 100)}"
 if args.mix:
@@ -30,9 +33,11 @@ rng = random.Random(0)
 
 if args.method == "sft":
   if args.self_data:
-    data = Dataset.from_list(json.load(open("cache/self_data.json")))  # model's own correct answers
+    data = Dataset.from_list(json.load(open("cache/self_data.json")))
+  elif args.distill_data:
+    data = Dataset.from_list(json.load(open("cache/distill_data.json")))
   else:
-    data = load("train")  # human-written GSM8K solutions
+    data = load("train")
     if args.noise:
       bad = set(rng.sample(range(len(data)), int(args.noise * len(data))))
       def corrupt(ex, i):
@@ -52,7 +57,7 @@ if args.method == "sft":
       "completion": [{"role": "assistant", "content": ex["output"]}],
     }, remove_columns=alpaca.column_names)
     data = concatenate_datasets([data, alpaca]).shuffle(seed=0)
-  
+
   config = SFTConfig(
     # hyperparameters from the paper
     output_dir=out,
@@ -69,12 +74,13 @@ if args.method == "sft":
     report_to="none",
   )
   trainer = SFTTrainer(model=model, args=config, train_dataset=data)
+
 elif args.method == "grpo":
   data = load("train").remove_columns("completion") # GRPO shouldn't be seeing the solutions
 
   def noisy_reward(completions, gold, **kwargs):
     return [1.0 - s if rng.random() < args.noise else s for s in reward(completions, gold)]
-    
+
   config = GRPOConfig(
     output_dir=out,
     learning_rate=args.lr,
@@ -99,4 +105,3 @@ elif args.method == "grpo":
   trainer = GRPOTrainer(model=model, reward_funcs=[noisy_reward, reward], args=config, train_dataset=data)
 
 trainer.train()
-  
